@@ -33,6 +33,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      # eas-cli reads app.json, which needs its config plugins (e.g. Sentry) installed
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
 
       - name: Check the bundle's settings are valid for the App Store channels
         run: node scripts/ci/eas-profile-env.mjs internal --same-public-env-as production testflight
