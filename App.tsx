@@ -283,6 +283,42 @@ function App() {
     setCurrentName(null);
   }, []);
 
+  // True when the rows on screen hold data that isn't in a saved calculation
+  const hasUnsavedChanges = useCallback(() => {
+    const strip = (rs: GradeRow[]) =>
+      rs
+        .map(r => [r.assignment.trim(), r.grade.trim(), r.weight.trim()])
+        .filter(fields => fields.some(f => f !== ''));
+    const current = strip(rows);
+    if (current.length === 0) return false;
+    // The untouched sample rows shown on first launch aren't worth a warning
+    if (JSON.stringify(current) === JSON.stringify(strip(INITIAL_ROWS))) return false;
+    const savedCalc = currentName
+      ? saved.find(s => s.name.toLowerCase() === currentName.toLowerCase())
+      : undefined;
+    if (!savedCalc) return true;
+    return JSON.stringify(current) !== JSON.stringify(strip(savedCalc.rows));
+  }, [rows, saved, currentName]);
+
+  const startNewCalculation = useCallback(() => {
+    const startFresh = () => {
+      clear();
+      setSidebarOpen(false);
+    };
+    if (!hasUnsavedChanges()) {
+      startFresh();
+      return;
+    }
+    Alert.alert(
+      'Start a new calculation?',
+      'Your current calculation has unsaved changes. They will be lost.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Discard', style: 'destructive', onPress: startFresh },
+      ],
+    );
+  }, [clear, hasUnsavedChanges]);
+
   return (
     <KeyboardAvoidingView
       style={styles.flex}
@@ -460,6 +496,14 @@ function App() {
                   <Text style={styles.sidebarClose}>✕</Text>
                 </TouchableOpacity>
               </View>
+              <TouchableOpacity
+                style={styles.newCalcBtn}
+                onPress={startNewCalculation}
+                accessibilityRole="button"
+                accessibilityLabel="New calculation"
+              >
+                <Text style={styles.newCalcBtnText}>+ New calculation</Text>
+              </TouchableOpacity>
               <ScrollView style={styles.flex} contentContainerStyle={styles.sidebarList}>
                 {saved.length === 0 ? (
                   <Text style={styles.emptyText}>No saved calculations yet.</Text>
@@ -708,6 +752,19 @@ const styles = StyleSheet.create({
   sidebarClose: {
     color: '#aaa',
     fontSize: 20,
+    fontWeight: '700',
+  },
+  newCalcBtn: {
+    marginHorizontal: 12,
+    marginTop: 12,
+    backgroundColor: '#4fc3f7',
+    paddingVertical: 12,
+    borderRadius: 8,
+    alignItems: 'center',
+  },
+  newCalcBtnText: {
+    color: '#1a1a2e',
+    fontSize: 15,
     fontWeight: '700',
   },
   sidebarList: {
