@@ -13,6 +13,7 @@ import {
   Modal,
   Animated,
   Dimensions,
+  PanResponder,
   Pressable,
   SafeAreaView,
 } from 'react-native';
@@ -21,6 +22,13 @@ import * as Sentry from '@sentry/react-native';
 import { formatAppVersion } from './appVersion';
 
 const SIDEBAR_WIDTH = Math.min(300, Math.round(Dimensions.get('window').width * 0.8));
+// Swipe gestures: how far (px) / how fast (px/ms) a horizontal swipe must go to count
+const SWIPE_OPEN_DISTANCE = 50;
+const SWIPE_VELOCITY = 0.5;
+// A move only counts as a horizontal swipe once it has gone this far sideways,
+// and clearly more sideways than vertically (so vertical scrolling still works)
+const isHorizontalSwipe = (dx: number, dy: number) =>
+  Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy) * 2;
 
 const sentryDsn = process.env.EXPO_PUBLIC_SENTRY_DSN;
 
@@ -134,6 +142,64 @@ function App() {
 
   const openSidebar = useCallback(() => setSidebarOpen(true), []);
   const closeSidebar = useCallback(() => setSidebarOpen(false), []);
+
+  // Swipe right anywhere on the main screen to open the sidebar.
+  // The sidebar opens as soon as the swipe passes the threshold (or on a quick flick),
+  // then plays its normal slide-in animation.
+  const swipeOpenedRef = useRef(false);
+  const openSwipeResponder = useRef(
+    PanResponder.create({
+      onMoveShouldSetPanResponderCapture: (_e, g) =>
+        g.dx > 0 && isHorizontalSwipe(g.dx, g.dy),
+      onPanResponderGrant: () => {
+        swipeOpenedRef.current = false;
+      },
+      onPanResponderMove: (_e, g) => {
+        if (!swipeOpenedRef.current && g.dx > SWIPE_OPEN_DISTANCE) {
+          swipeOpenedRef.current = true;
+          openSidebar();
+        }
+      },
+      onPanResponderRelease: (_e, g) => {
+        if (!swipeOpenedRef.current && g.dx > 20 && g.vx > SWIPE_VELOCITY) {
+          openSidebar();
+        }
+        swipeOpenedRef.current = false;
+      },
+      onPanResponderTerminate: () => {
+        swipeOpenedRef.current = false;
+      },
+    }),
+  ).current;
+
+  // Swipe left on the open sidebar (or its backdrop) to close it; the panel follows the finger.
+  const closeSwipeResponder = useRef(
+    PanResponder.create({
+      onMoveShouldSetPanResponderCapture: (_e, g) =>
+        g.dx < 0 && isHorizontalSwipe(g.dx, g.dy),
+      onPanResponderMove: (_e, g) => {
+        const offset = Math.max(-SIDEBAR_WIDTH, Math.min(0, g.dx));
+        sidebarAnim.setValue(offset);
+        backdropAnim.setValue(1 + offset / SIDEBAR_WIDTH);
+      },
+      onPanResponderRelease: (_e, g) => {
+        if (g.dx < -SIDEBAR_WIDTH / 3 || g.vx < -SWIPE_VELOCITY) {
+          closeSidebar();
+        } else {
+          Animated.parallel([
+            Animated.spring(sidebarAnim, { toValue: 0, useNativeDriver: true, bounciness: 0 }),
+            Animated.timing(backdropAnim, { toValue: 1, duration: 150, useNativeDriver: true }),
+          ]).start();
+        }
+      },
+      onPanResponderTerminate: () => {
+        Animated.parallel([
+          Animated.spring(sidebarAnim, { toValue: 0, useNativeDriver: true, bounciness: 0 }),
+          Animated.timing(backdropAnim, { toValue: 1, duration: 150, useNativeDriver: true }),
+        ]).start();
+      },
+    }),
+  ).current;
 
   // Load saved calculations on mount
   useEffect(() => {
@@ -323,6 +389,7 @@ function App() {
     <KeyboardAvoidingView
       style={styles.flex}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      {...openSwipeResponder.panHandlers}
     >
       <StatusBar barStyle="light-content" />
       <ScrollView style={styles.container} contentContainerStyle={styles.content}>
@@ -472,7 +539,7 @@ function App() {
         animationType="none"
         onRequestClose={closeSidebar}
       >
-        <View style={styles.sidebarRoot}>
+        <View style={styles.sidebarRoot} {...closeSwipeResponder.panHandlers}>
           <Animated.View
             style={[styles.sidebarBackdrop, { opacity: backdropAnim }]}
           >
